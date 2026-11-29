@@ -2852,22 +2852,40 @@ function unseal(key,b64){
     return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   }).then(JSON.parse);
 }
-/* A wrong key fails on the check blob ({bad:true}); every day up to today is then opened and added as a pack. */
+/* A wrong key fails on the check blob ({bad:true}); every day up to today is then opened and added as a pack,
+   and so is every private pack. */
 function loadDaily(key){
   return unseal(key,DSRC.check).then(null,function(){throw {bad:true}}).then(function(c){
     if(!c||c.ok!=='prep-daily')throw {bad:true};
     var t=today(),days=Object.keys(obj(DSRC.days)).filter(function(d){return d<=t}).sort();
-    return Promise.all(days.map(function(d){return unseal(key,DSRC.days[d]).then(function(o){return dayToPack(d,o)},function(){return null})}));
+    return Promise.all(days.map(function(d){return unseal(key,DSRC.days[d]).then(function(o){return dayToPack(d,o)},function(){return null})}))
+      .then(function(list){return loadPrivate(key).then(function(pl){return list.concat(pl)})});
   }).then(function(list){
-    packs=packs.filter(function(p){return !isDaily(p)}).concat(list.filter(Boolean));
+    packs=packs.filter(function(p){return !isDaily(p)&&!p.priv}).concat(list.filter(Boolean));
     dLoaded=true;
   });
 }
+/* Private packs: whole packs sealed with the same key in private.json (tools/seal-private.mjs), for presentations
+   whose prep must not be public. They open with the daily page and then work like any pack. A missing or broken
+   file only means there are none. */
+function loadPrivate(key){
+  return fetch('private.json',{cache:'no-cache'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){
+    return Promise.all((j&&Array.isArray(j.packs)?j.packs:[]).map(function(b){
+      return unseal(key,b).then(function(o){o=obj(o);if(!o.id||isDaily(o))return null;o.priv=true;return normPack(o)},function(){return null});
+    }));
+  }).then(null,function(){return []});
+}
 function pickedToday(){var s=obj(rd(SELDAY));return s.day===today()&&packs.some(function(p){return p.id===s.id})}
-/* Today's page opens by itself on a new day; a pack picked by hand today stays picked. */
+/* The pack picked last time, read before init picks a public one: a private pack only exists after the unlock,
+   so it is selected again here once it has loaded. */
+var PSEL=rd('prep.v1.selected');
+function privPick(){for(var i=0;i<packs.length;i++)if(packs[i].priv&&packs[i].id===PSEL)return packs[i];return null}
+/* Today's page opens by itself on a new day; a pack picked by hand today stays picked, and so does a private
+   pack picked last time. */
 function dailyShow(fromLink){
-  var t=todayDaily();
+  var t=todayDaily(),pv=privPick();
   if(t&&t!==cur&&(fromLink||!pickedToday()))selectPack(t,true);
+  else if(pv&&pv!==cur&&!fromLink)selectPack(pv,true);
   else refresh();
 }
 function dailyBoot(){

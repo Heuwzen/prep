@@ -24,8 +24,8 @@ self.addEventListener('fetch', e => {
     if (OTHERS.some(p => url.pathname.startsWith(p))) return;
     // Page: network first so new packs arrive, cached under its own URL; offline: that copy, else this site's index.
     e.respondWith(fetch(req).then(r => keep(req, r)).catch(() => mine(req).then(hit => hit || mine('./index.html'))));
-  } else if (url.origin === location.origin && url.pathname.endsWith('/daily.json')) {
-    // Daily pages: network first so today's page arrives, the last copy when offline.
+  } else if (url.origin === location.origin && /\/(daily|private)\.json$/.test(url.pathname)) {
+    // Daily pages and private packs: network first so the newest copy arrives, the last copy when offline.
     e.respondWith(fetch(req).then(r => keep(req, r)).catch(() => mine(req)));
   } else if (url.origin === location.origin || /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
     e.respondWith(mine(req).then(hit => hit || fetch(req).then(r => keep(req, r))));
